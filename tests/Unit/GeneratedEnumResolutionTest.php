@@ -18,7 +18,7 @@ describe('CodeGenerator — enum namespace resolution', function () {
 
         expect($code)->toContain('namespace App\\Spec\\Types;');
         expect($code)->toContain('use App\\Spec\\Enums;');
-        expect($code)->toContain('public Enums\\StatusEnum $Status');
+        expect($code)->toContain('public Enums\\StatusEnum|int $Status');
     });
 
     it('leaves a DTO without enum fields free of the import', function () {
@@ -42,7 +42,7 @@ describe('CodeGenerator — enum namespace resolution', function () {
 
         expect($code)->toContain('namespace App\\Spec\\Codecs;');
         expect($code)->toContain('use App\\Spec\\Enums;');
-        expect($code)->toContain('Enums\\StatusEnum::from($decoder->readInt32())');
+        expect($code)->toContain('Enums\\StatusEnum::tryFrom($raw = $decoder->readInt32())');
     });
 
     it('leaves a codec without enum fields free of the import', function () {

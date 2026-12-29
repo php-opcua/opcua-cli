@@ -238,6 +238,7 @@ Generates:
 |--------|-------------|
 | `--output=PATH` | Output directory (default: `./generated/`) |
 | `--namespace=NS` | PHP namespace (default: `Generated\\OpcUa`) |
+| `--nodesets=DIR` | Where to look for other specifications the file refers to (default: directory of the XML) |
 
 No server connection required -- reads the XML file locally.
 
@@ -358,7 +359,7 @@ opcua-cli read opc.tcp://localhost:4840 "i=2259" --debug-file=/tmp/opcua.log --j
 | [opcua-client](https://github.com/php-opcua/opcua-client) | Pure PHP OPC UA client |
 | [opcua-cli](https://github.com/php-opcua/opcua-cli) | CLI tool — browse, read, write, watch, interactively explore, discover endpoints, manage certificates, generate code from NodeSet2.xml (this package) |
 | [opcua-session-manager](https://github.com/php-opcua/opcua-session-manager) | Daemon-based session persistence across PHP requests. Keeps OPC UA connections alive between short-lived PHP processes via a ReactPHP daemon and Unix sockets. Separate package by design — see [ROADMAP.md](ROADMAP.md#session-manager-integration-here) for rationale. |
-| [opcua-client-nodeset](https://github.com/php-opcua/opcua-client-nodeset) | Pre-generated PHP types from 51 OPC Foundation companion specifications (DI, Robotics, Machinery, MachineTool, ISA-95, CNC, MTConnect, and more). 807 PHP files — NodeId constants, enums, typed DTOs, codecs, registrars with automatic dependency resolution. Just `composer require` and `loadGeneratedTypes()`. |
+| [opcua-client-nodeset](https://github.com/php-opcua/opcua-client-nodeset) | Pre-generated PHP types from 52 OPC Foundation companion specifications (DI, Robotics, Machinery, MachineTool, ISA-95, CNC, MTConnect, and more). 807 PHP files — NodeId constants, enums, typed DTOs, codecs, registrars with automatic dependency resolution. Just `composer require` and `loadGeneratedTypes()`. |
 | [laravel-opcua](https://github.com/php-opcua/laravel-opcua) | Laravel integration — service provider, facade, config |
 | [uanetstandard-test-suite](https://github.com/php-opcua/uanetstandard-test-suite) | Docker-based OPC UA test servers (UA-.NETStandard) for integration testing |
 
@@ -378,7 +379,7 @@ This CLI tool is additionally integration-tested via [uanetstandard-test-suite](
 </tr>
 </table>
 
-288 tests (258 unit + 30 integration) with **99.9% code coverage**. Unit tests run cross-OS (Linux, macOS, Windows) × PHP 8.2–8.5 = 12 combinations; integration tests run on Linux × PHP 8.2–8.5 = 4 combinations against [uanetstandard-test-suite](https://github.com/php-opcua/uanetstandard-test-suite) — a Docker-based OPC UA environment built on the OPC Foundation's UA-.NETStandard reference implementation.
+338 tests (307 unit + 31 integration) with **99.9% code coverage**. Unit tests run cross-OS (Linux, macOS, Windows) × PHP 8.2–8.6 = 15 combinations; integration tests run on Linux × PHP 8.2–8.6 = 5 combinations against [uanetstandard-test-suite](https://github.com/php-opcua/uanetstandard-test-suite) — a Docker-based OPC UA environment built on the OPC Foundation's UA-.NETStandard reference implementation.
 
 ```bash
 ./vendor/bin/pest                                          # everything
@@ -386,7 +387,7 @@ This CLI tool is additionally integration-tested via [uanetstandard-test-suite](
 ./vendor/bin/pest tests/Integration/ --group=integration   # integration only
 ```
 
-CI runs on PHP 8.2, 8.3, 8.4, and 8.5 via GitHub Actions.
+CI runs on PHP 8.2 to 8.6 via GitHub Actions.
 
 ## Requirements
 

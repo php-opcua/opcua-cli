@@ -57,7 +57,7 @@ class CommandRunner
                 'None', '1' => SecurityMode::None,
                 'Sign', '2' => SecurityMode::Sign,
                 'SignAndEncrypt', '3' => SecurityMode::SignAndEncrypt,
-                default => SecurityMode::None,
+                default => throw new \RuntimeException("Unknown security mode: {$options['security-mode']}. Use None, Sign or SignAndEncrypt."),
             };
             $client->setSecurityMode($mode);
         }
@@ -106,10 +106,8 @@ class CommandRunner
         }
 
         if (isset($options['trust-policy']) && is_string($options['trust-policy'])) {
-            $policy = TrustPolicy::tryFrom($options['trust-policy']);
-            if ($policy !== null) {
-                $client->setTrustPolicy($policy);
-            }
+            $client->setTrustPolicy(TrustPolicy::tryFrom($options['trust-policy'])
+                ?? throw new \RuntimeException("Unknown trust policy: {$options['trust-policy']}. Use fingerprint, fingerprint+expiry or full."));
         }
     }
 

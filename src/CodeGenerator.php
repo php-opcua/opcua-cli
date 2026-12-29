@@ -9,26 +9,91 @@ namespace PhpOpcua\Cli;
  */
 class CodeGenerator
 {
-    private const DATATYPE_TO_METHOD = [
-        'i=1' => ['read' => 'readBoolean', 'write' => 'writeBoolean', 'php' => 'bool'],
-        'i=2' => ['read' => 'readSByte', 'write' => 'writeSByte', 'php' => 'int'],
-        'i=3' => ['read' => 'readByte', 'write' => 'writeByte', 'php' => 'int'],
-        'i=4' => ['read' => 'readInt16', 'write' => 'writeInt16', 'php' => 'int'],
-        'i=5' => ['read' => 'readUInt16', 'write' => 'writeUInt16', 'php' => 'int'],
-        'i=6' => ['read' => 'readInt32', 'write' => 'writeInt32', 'php' => 'int'],
-        'i=7' => ['read' => 'readUInt32', 'write' => 'writeUInt32', 'php' => 'int'],
-        'i=8' => ['read' => 'readInt64', 'write' => 'writeInt64', 'php' => 'int'],
-        'i=9' => ['read' => 'readUInt64', 'write' => 'writeUInt64', 'php' => 'int'],
-        'i=10' => ['read' => 'readFloat', 'write' => 'writeFloat', 'php' => 'float'],
-        'i=11' => ['read' => 'readDouble', 'write' => 'writeDouble', 'php' => 'float'],
-        'i=12' => ['read' => 'readString', 'write' => 'writeString', 'php' => 'string'],
-        'i=13' => ['read' => 'readDateTime', 'write' => 'writeDateTime', 'php' => '\\DateTimeImmutable'],
-        'i=14' => ['read' => 'readGuid', 'write' => 'writeGuid', 'php' => 'string'],
-        'i=15' => ['read' => 'readByteString', 'write' => 'writeByteString', 'php' => 'string'],
-        'i=17' => ['read' => 'readNodeId', 'write' => 'writeNodeId', 'php' => 'NodeId'],
-        'i=20' => ['read' => 'readQualifiedName', 'write' => 'writeQualifiedName', 'php' => 'QualifiedName'],
-        'i=21' => ['read' => 'readLocalizedText', 'write' => 'writeLocalizedText', 'php' => 'LocalizedText'],
+    /** Decoder and encoder method suffix, and PHP type, of the built-in types. A leading `?` marks the types that can be null on the wire. */
+    private const BUILTIN_TYPES = [
+        1 => ['Boolean', 'bool'],
+        2 => ['SByte', 'int'],
+        3 => ['Byte', 'int'],
+        4 => ['Int16', 'int'],
+        5 => ['UInt16', 'int'],
+        6 => ['Int32', 'int'],
+        7 => ['UInt32', 'int'],
+        8 => ['Int64', 'int'],
+        9 => ['UInt64', 'int'],
+        10 => ['Float', 'float'],
+        11 => ['Double', 'float'],
+        12 => ['String', '?string'],
+        13 => ['DateTime', '?\\DateTimeImmutable'],
+        14 => ['Guid', 'string'],
+        15 => ['ByteString', '?string'],
+        16 => ['String', '?string'],
+        17 => ['NodeId', 'NodeId'],
+        18 => ['ExpandedNodeId', 'NodeId'],
+        19 => ['UInt32', 'int'],
+        20 => ['QualifiedName', 'QualifiedName'],
+        21 => ['LocalizedText', 'LocalizedText'],
+        22 => ['ExtensionObject', 'ExtensionObject'],
+        23 => ['DataValue', 'DataValue'],
+        24 => ['Variant', 'Variant'],
+        25 => ['DiagnosticInfo', 'array'],
     ];
+
+    private const DIAGNOSTIC_INFO = 25;
+
+    private const ARRAY_HELPERS = <<<'HELPERS'
+
+            private function readArray(BinaryDecoder $decoder, callable $readItem): array
+            {
+                $count = $decoder->readInt32();
+                if ($count > $decoder->getRemainingLength()) {
+                    throw new EncodingException("Array of {$count} elements is longer than the data.");
+                }
+
+                $items = [];
+                for ($i = 0; $i < $count; $i++) {
+                    $items[] = $readItem();
+                }
+
+                return $items;
+            }
+
+            private function writeArray(BinaryEncoder $encoder, array $items, callable $writeItem): void
+            {
+                $encoder->writeInt32(count($items));
+                foreach ($items as $item) {
+                    $writeItem($item);
+                }
+            }
+
+        HELPERS;
+
+    private const NESTING_GUARD = <<<'BODY'
+                if (++self::$depth > self::MAX_NESTING_DEPTH) {
+                    self::$depth--;
+
+                    throw new EncodingException('Structure nested more than ' . self::MAX_NESTING_DEPTH . ' levels.');
+                }
+
+                try {
+                    return $this->decodeFields($decoder);
+                } finally {
+                    self::$depth--;
+                }
+
+        BODY;
+
+    private const DIAGNOSTIC_INFO_HELPER = <<<'HELPERS'
+
+            private function writeDiagnosticInfo(BinaryEncoder $encoder, array $info): void
+            {
+                if ($info !== []) {
+                    throw new EncodingException('Encoding a DiagnosticInfo is not supported.');
+                }
+
+                $encoder->writeByte(0);
+            }
+
+        HELPERS;
 
     /**
      * Generate a PHP class with NodeId string constants.
@@ -43,7 +108,7 @@ class CodeGenerator
         $constants = '';
         $usedNames = [];
         foreach ($nodes as $node) {
-            $constName = $this->toConstantName($node['browseName']);
+            $constName = PhpName::forConstant($node['browseName']);
             if (isset($usedNames[$constName])) {
                 $usedNames[$constName]++;
                 $constName .= '_' . $usedNames[$constName];
@@ -75,32 +140,60 @@ class CodeGenerator
      * Generate a readonly DTO class for a structured DataType.
      *
      * @param string $className The DTO class name.
-     * @param array<array{name: string, dataType: string}> $fields The structure fields.
+     * @param array<array{name: string, dataType: string, valueRank?: int, isOptional?: bool, codec?: array{kind: string, type: int|string}}> $fields The structure fields, resolved by {@see DataTypeResolver} when they carry a `codec`.
      * @param string $namespace The PHP namespace.
-     * @param array<string, string> $enumFieldMap DataType NodeId → enum class name (short) for fields that are enums.
+     * @param array<string, string> $enumFieldMap DataType NodeId → enum class name (short), for fields without a `codec`.
+     * @param bool $isUnion Whether at most one field is set.
      * @return string The generated PHP code.
      */
-    public function generateDtoClass(string $className, array $fields, string $namespace, array $enumFieldMap = []): string
+    public function generateDtoClass(string $className, array $fields, string $namespace, array $enumFieldMap = [], bool $isUnion = false): string
     {
         $properties = '';
-        $usesEnums = false;
+        $imports = [];
+        $reserved = [strtolower($className)];
         foreach ($fields as $field) {
-            $phpType = $this->resolvePhpType($field['dataType'], $enumFieldMap);
-            $isArray = ($field['valueRank'] ?? -1) >= 0;
-            $isOptional = $field['isOptional'] ?? false;
-
-            if ($isArray) {
-                $phpType = 'array';
-            } elseif ($isOptional && $phpType !== 'mixed') {
-                $phpType = '?' . $phpType;
+            $codec = $this->codecOf($field, $enumFieldMap);
+            if ($codec['kind'] === 'structure') {
+                $reserved[] = strtolower($codec['type']);
             }
-            if (str_contains($phpType, 'Enums\\')) {
-                $usesEnums = true;
-            }
-            $properties .= "        public {$phpType} \${$field['name']},\n";
         }
 
-        $enumImport = $usesEnums ? "\nuse {$namespace}\\Enums;\n" : '';
+        foreach ($fields as $field) {
+            $codec = $this->codecOf($field, $enumFieldMap);
+            $isNullable = $isUnion || ($field['isOptional'] ?? false);
+
+            if (($field['valueRank'] ?? -1) >= 0) {
+                $phpType = $isNullable ? '?array' : 'array';
+            } elseif ($codec['kind'] === 'enum') {
+                $phpType = "Enums\\{$codec['type']}|int" . ($isNullable ? '|null' : '');
+                $imports["{$namespace}\\Enums"] = true;
+            } elseif ($codec['kind'] === 'unknown') {
+                $phpType = 'mixed';
+            } else {
+                $phpType = $codec['kind'] === 'structure' ? $codec['type'] : self::BUILTIN_TYPES[$codec['type']][1];
+                if ($codec['kind'] === 'builtin' && ctype_upper($phpType[0])) {
+                    $import = "PhpOpcua\\Client\\Types\\{$phpType}";
+                    if (in_array(strtolower($phpType), $reserved, true)) {
+                        $phpType = '\\' . $import;
+                    } else {
+                        $imports[$import] = true;
+                    }
+                }
+                if ($isNullable && $phpType[0] !== '?') {
+                    $phpType = '?' . $phpType;
+                }
+            }
+
+            $default = $isUnion ? ' = null' : '';
+            $properties .= "        public {$phpType} \${$field['name']}{$default},\n";
+        }
+        if ($isUnion) {
+            $properties .= "        public ?int \$SwitchField = null,\n";
+        }
+
+        ksort($imports);
+        $useBlock = $imports === [] ? '' : "\n" . implode('', array_map(static fn (string $class): string => "use {$class};\n", array_keys($imports)));
+        $unionDoc = $isUnion ? "\n *\n * Union: at most one field is set. SwitchField is its position, starting at 1, or 0 for none;\n * leave it null to have it worked out from the field that is set." : '';
 
         return <<<PHP
         <?php
@@ -108,9 +201,9 @@ class CodeGenerator
         declare(strict_types=1);
 
         namespace {$namespace}\\Types;
-        {$enumImport}
+        {$useBlock}
         /**
-         * DTO for the {$className} structured data type.
+         * DTO for the {$className} structured data type.{$unionDoc}
          *
          * @generated
          */
@@ -128,78 +221,58 @@ class CodeGenerator
      *
      * @param string $codecName The codec class name.
      * @param string $dtoName The DTO class name.
-     * @param array<array{name: string, dataType: string}> $fields The structure fields.
+     * @param array<array{name: string, dataType: string, valueRank?: int, isOptional?: bool, codec?: array{kind: string, type: int|string}}> $fields The structure fields, resolved by {@see DataTypeResolver} when they carry a `codec`.
      * @param string $namespace The PHP namespace.
-     * @param array<string, string> $enumFieldMap DataType NodeId → enum class name (short) for fields that are enums.
+     * @param array<string, string> $enumFieldMap DataType NodeId → enum class name (short), for fields without a `codec`.
+     * @param bool $isUnion Whether at most one field is encoded, after its position.
+     * @param bool $isRecursive Whether the structure can contain itself; its codec then limits the nesting.
      * @return string The generated PHP code.
      */
-    public function generateCodecClass(string $codecName, string $dtoName, array $fields, string $namespace, array $enumFieldMap = []): string
+    public function generateCodecClass(string $codecName, string $dtoName, array $fields, string $namespace, array $enumFieldMap = [], bool $isUnion = false, bool $isRecursive = false): string
     {
-        $decodeArgs = '';
-        $encodeLines = '';
+        $parts = [];
+        $usesArrays = false;
         $usesEnums = false;
-
+        $usesDiagnostics = false;
         foreach ($fields as $field) {
-            $mapping = self::DATATYPE_TO_METHOD[$field['dataType']] ?? null;
-            $enumClass = $enumFieldMap[$field['dataType']] ?? null;
-            $isArray = ($field['valueRank'] ?? -1) >= 0;
-            $fieldName = $field['name'];
+            $codec = $this->codecOf($field, $enumFieldMap);
+            $usesEnums = $usesEnums || $codec['kind'] === 'enum';
+            $usesDiagnostics = $usesDiagnostics || $codec === ['kind' => 'builtin', 'type' => self::DIAGNOSTIC_INFO];
+            $value = "\$value->{$field['name']}";
 
-            if ($isArray) {
-                $readExpr = $mapping !== null ? "\$decoder->{$mapping['read']}()" : '$decoder->readExtensionObject()';
-                $writeExpr = $mapping !== null ? "\$encoder->{$mapping['write']}(\$item)" : '$encoder->writeExtensionObject($item)';
-                $decodeArgs .= "            \$this->readArray(\$decoder, fn () => {$readExpr}),\n";
-                $encodeLines .= "        \$this->writeArray(\$encoder, \$value->{$fieldName}, fn (\$item) => {$writeExpr});\n";
-            } elseif ($enumClass !== null) {
-                $usesEnums = true;
-                $decodeArgs .= "            Enums\\{$enumClass}::from(\$decoder->readInt32()),\n";
-                $encodeLines .= "        \$encoder->writeInt32(\$value->{$fieldName}->value);\n";
-            } elseif ($mapping === null) {
-                $decodeArgs .= "            \$decoder->readExtensionObject(),\n";
-                $encodeLines .= "        \$encoder->writeExtensionObject(\$value->{$fieldName});\n";
+            if (($field['valueRank'] ?? -1) >= 0) {
+                $usesArrays = true;
+                $read = "\$this->readArray(\$decoder, fn () => {$this->readExpression($codec)})";
+                $write = "\$this->writeArray(\$encoder, {$value}, fn (\$item) => {$this->writeExpression($codec, '$item')})";
             } else {
-                $decodeArgs .= "            \$decoder->{$mapping['read']}(),\n";
-                $encodeLines .= "        \$encoder->{$mapping['write']}(\$value->{$fieldName});\n";
+                $read = $this->readExpression($codec);
+                $write = $this->writeExpression($codec, $value);
             }
+
+            $parts[] = ['name' => $field['name'], 'optional' => $field['isOptional'] ?? false, 'read' => $read, 'write' => $write];
         }
 
-        $hasArrayFields = false;
-        foreach ($fields as $f) {
-            if (($f['valueRank'] ?? -1) >= 0) {
-                $hasArrayFields = true;
-                break;
-            }
-        }
+        $hasOptional = in_array(true, array_column($parts, 'optional'), true);
+        [$decodeBody, $encodeBody] = match (true) {
+            $isUnion => $this->unionBodies($dtoName, $parts),
+            $hasOptional => $this->optionalFieldsBodies($dtoName, $parts),
+            default => $this->plainBodies($dtoName, $parts),
+        };
 
-        $arrayHelpers = '';
-        if ($hasArrayFields) {
-            $arrayHelpers = <<<'HELPERS'
-
-                private function readArray(BinaryDecoder $decoder, callable $readItem): array
-                {
-                    $count = $decoder->readInt32();
-                    $items = [];
-                    for ($i = 0; $i < $count; $i++) {
-                        $items[] = $readItem();
-                    }
-
-                    return $items;
-                }
-
-                private function writeArray(BinaryEncoder $encoder, array $items, callable $writeItem): void
-                {
-                    $encoder->writeInt32(count($items));
-                    foreach ($items as $item) {
-                        $writeItem($item);
-                    }
-                }
-
-            HELPERS;
-        }
+        $helpers = ($usesArrays ? self::ARRAY_HELPERS : '') . ($usesDiagnostics ? self::DIAGNOSTIC_INFO_HELPER : '');
 
         // Codecs live in {$namespace}\Codecs, so a relative `Enums\Foo` reference
         // would resolve to {$namespace}\Codecs\Enums\Foo. Import the namespace.
         $enumImport = $usesEnums ? "use {$namespace}\\Enums;\n" : '';
+        $exceptionImport = $isUnion || $hasOptional || $usesDiagnostics || $usesArrays || $isRecursive ? "use PhpOpcua\\Client\\Exception\\EncodingException;\n" : '';
+
+        $depthProperty = '';
+        $nestedMethod = '';
+        if ($isRecursive) {
+            $depthProperty = "    private const MAX_NESTING_DEPTH = 64;\n\n    private static int \$depth = 0;\n\n";
+            $nestedMethod = "\n    private function decodeFields(BinaryDecoder \$decoder): {$dtoName}\n    {\n{$decodeBody}    }\n";
+            $decodeBody = self::NESTING_GUARD;
+        }
 
         return <<<PHP
         <?php
@@ -211,7 +284,7 @@ class CodeGenerator
         use PhpOpcua\\Client\\Encoding\\BinaryDecoder;
         use PhpOpcua\\Client\\Encoding\\BinaryEncoder;
         use PhpOpcua\\Client\\Encoding\\ExtensionObjectCodec;
-        {$enumImport}use {$namespace}\\Types\\{$dtoName};
+        {$exceptionImport}{$enumImport}use {$namespace}\\Types\\{$dtoName};
 
         /**
          * Codec for the {$dtoName} structured data type.
@@ -220,15 +293,13 @@ class CodeGenerator
          */
         class {$codecName} implements ExtensionObjectCodec
         {
-            /**
+        {$depthProperty}    /**
              * @param BinaryDecoder \$decoder
              * @return {$dtoName}
              */
             public function decode(BinaryDecoder \$decoder): {$dtoName}
             {
-                return new {$dtoName}(
-        {$decodeArgs}        );
-            }
+        {$decodeBody}    }
 
             /**
              * @param BinaryEncoder \$encoder
@@ -237,9 +308,144 @@ class CodeGenerator
              */
             public function encode(BinaryEncoder \$encoder, mixed \$value): void
             {
-        {$encodeLines}    }
-        {$arrayHelpers}}
+        {$encodeBody}    }
+        {$nestedMethod}{$helpers}}
         PHP;
+    }
+
+    /**
+     * @param string $dtoName
+     * @param list<array{name: string, optional: bool, read: string, write: string}> $parts
+     * @return array{string, string}
+     */
+    private function plainBodies(string $dtoName, array $parts): array
+    {
+        $decode = "        return new {$dtoName}(\n";
+        $encode = '';
+        foreach ($parts as $part) {
+            $decode .= "            {$part['read']},\n";
+            $encode .= "        {$part['write']};\n";
+        }
+
+        return [$decode . "        );\n", $encode];
+    }
+
+    /**
+     * An UInt32 mask comes first, with one bit for each optional field, in order.
+     *
+     * @param string $dtoName
+     * @param list<array{name: string, optional: bool, read: string, write: string}> $parts
+     * @return array{string, string}
+     */
+    private function optionalFieldsBodies(string $dtoName, array $parts): array
+    {
+        $arguments = '';
+        $mask = '';
+        $writes = '';
+        $bit = 0;
+        foreach ($parts as $part) {
+            if (! $part['optional']) {
+                $arguments .= "            {$part['read']},\n";
+                $writes .= "        {$part['write']};\n";
+
+                continue;
+            }
+
+            $flag = sprintf('0x%X', 1 << $bit++);
+            $arguments .= "            (\$mask & {$flag}) !== 0 ? {$part['read']} : null,\n";
+            $mask .= "        \$mask |= \$value->{$part['name']} !== null ? {$flag} : 0;\n";
+            $writes .= "        if (\$value->{$part['name']} !== null) {\n            {$part['write']};\n        }\n";
+        }
+
+        $known = sprintf('0x%X', (1 << $bit) - 1);
+        $decode = "        \$mask = \$decoder->readUInt32();\n"
+            . "        if ((\$mask & ~{$known}) !== 0) {\n"
+            . "            throw new EncodingException(sprintf('{$dtoName}: unknown optional fields in the encoding mask 0x%X.', \$mask));\n"
+            . "        }\n\n"
+            . "        return new {$dtoName}(\n{$arguments}        );\n";
+
+        return [$decode, "        \$mask = 0;\n{$mask}        \$encoder->writeUInt32(\$mask);\n{$writes}"];
+    }
+
+    /**
+     * An UInt32 comes first, with the position of the only encoded field.
+     *
+     * @param string $dtoName
+     * @param list<array{name: string, optional: bool, read: string, write: string}> $parts
+     * @return array{string, string}
+     */
+    private function unionBodies(string $dtoName, array $parts): array
+    {
+        $reads = '';
+        $set = '';
+        $writes = '';
+        foreach ($parts as $index => $part) {
+            $position = $index + 1;
+            $reads .= "            {$position} => new {$dtoName}({$part['name']}: {$part['read']}, SwitchField: {$position}),\n";
+            $set .= "            \$value->{$part['name']} !== null => {$position},\n";
+            $writes .= "            {$position} => {$part['write']},\n";
+        }
+
+        $unknown = "            default => throw new EncodingException(\"{$dtoName}: unknown union field {\$switchField}.\"),\n";
+        $decode = "        \$switchField = \$decoder->readUInt32();\n\n"
+            . "        return match (\$switchField) {\n            0 => new {$dtoName}(SwitchField: 0),\n{$reads}{$unknown}        };\n";
+        $encode = "        \$switchField = \$value->SwitchField ?? match (true) {\n{$set}            default => 0,\n        };\n"
+            . "        \$encoder->writeUInt32(\$switchField);\n"
+            . "        match (\$switchField) {\n            0 => null,\n{$writes}{$unknown}        };\n";
+
+        return [$decode, $encode];
+    }
+
+    /**
+     * @param array{kind: string, type: int|string} $codec
+     * @return string
+     */
+    private function readExpression(array $codec): string
+    {
+        return match ($codec['kind']) {
+            'enum' => "Enums\\{$codec['type']}::tryFrom(\$raw = \$decoder->readInt32()) ?? \$raw",
+            'structure' => "(new {$codec['type']}Codec())->decode(\$decoder)",
+            'unknown' => '$decoder->readExtensionObject()',
+            default => '$decoder->read' . self::BUILTIN_TYPES[$codec['type']][0] . '()',
+        };
+    }
+
+    /**
+     * @param array{kind: string, type: int|string} $codec
+     * @param string $value
+     * @return string
+     */
+    private function writeExpression(array $codec, string $value): string
+    {
+        return match (true) {
+            $codec['kind'] === 'enum' => "\$encoder->writeInt32({$value} instanceof Enums\\{$codec['type']} ? {$value}->value : {$value})",
+            $codec['kind'] === 'structure' => "(new {$codec['type']}Codec())->encode(\$encoder, {$value})",
+            $codec['kind'] === 'unknown' => "\$encoder->writeExtensionObject({$value})",
+            $codec['type'] === self::DIAGNOSTIC_INFO => "\$this->writeDiagnosticInfo(\$encoder, {$value})",
+            default => '$encoder->write' . self::BUILTIN_TYPES[$codec['type']][0] . "({$value})",
+        };
+    }
+
+    /**
+     * @param array{dataType: string, codec?: array{kind: string, type: int|string}} $field
+     * @param array<string, string> $enumFieldMap
+     * @return array{kind: string, type: int|string}
+     */
+    private function codecOf(array $field, array $enumFieldMap): array
+    {
+        if (isset($field['codec'])) {
+            return $field['codec'];
+        }
+
+        if (isset($enumFieldMap[$field['dataType']])) {
+            return ['kind' => 'enum', 'type' => $enumFieldMap[$field['dataType']]];
+        }
+
+        $builtin = str_starts_with($field['dataType'], 'i=') ? (int) substr($field['dataType'], 2) : 0;
+
+        return isset(self::BUILTIN_TYPES[$builtin])
+            ? ['kind' => 'builtin', 'type' => $builtin]
+            : ['kind' => 'unknown', 'type' => $field['dataType']];
     }
 
     /**
@@ -251,16 +457,17 @@ class CodeGenerator
      * @param string $nodeIdClassName The NodeIds class name for constant references.
      * @param string $namespace The PHP namespace.
      * @param array<string> $dependencyClasses Fully qualified class names of dependency registrars.
+     * @param array<int, string> $namespaceUris Namespace URIs of the source file, by index.
      * @return string The generated PHP code.
      */
-    public function generateRegistrarClass(string $className, array $codecs, array $enumMappings, string $nodeIdClassName, string $namespace, array $dependencyClasses = []): string
+    public function generateRegistrarClass(string $className, array $codecs, array $enumMappings, string $nodeIdClassName, string $namespace, array $dependencyClasses = [], array $namespaceUris = []): string
     {
         $codecRegistrations = '';
         foreach ($codecs as $codec) {
             $nodeIdRef = $codec['constName'] !== null
                 ? "{$nodeIdClassName}::{$codec['constName']}"
                 : var_export($codec['encodingId'], true);
-            $codecRegistrations .= "        \$repository->register(\\PhpOpcua\\Client\\Types\\NodeId::parse({$nodeIdRef}), new Codecs\\{$codec['codecClass']}());\n";
+            $codecRegistrations .= "        \$this->register(\$repository, {$nodeIdRef}, new Codecs\\{$codec['codecClass']}());\n";
         }
 
         $enumEntries = '';
@@ -273,7 +480,12 @@ class CodeGenerator
 
         $depEntries = '';
         foreach ($dependencyClasses as $depClass) {
-            $depEntries .= "            new \\{$depClass}(),\n";
+            $depEntries .= "            new \\{$depClass}(false, \$this->namespaceArray),\n";
+        }
+
+        $uriEntries = '';
+        foreach ($namespaceUris as $index => $uri) {
+            $uriEntries .= "        {$index} => " . var_export($uri, true) . ",\n";
         }
 
         return <<<PHP
@@ -283,8 +495,10 @@ class CodeGenerator
 
         namespace {$namespace};
 
+        use PhpOpcua\\Client\\Encoding\\ExtensionObjectCodec;
         use PhpOpcua\\Client\\Repository\\ExtensionObjectRepository;
         use PhpOpcua\\Client\\Repository\\GeneratedTypeRegistrar;
+        use PhpOpcua\\Client\\Types\\NodeId;
 
         /**
          * Registers all generated codecs and enum mappings.
@@ -293,10 +507,15 @@ class CodeGenerator
          */
         class {$className} implements GeneratedTypeRegistrar
         {
+            /** Namespaces of the source file, by the index its NodeIds use. */
+            public const NAMESPACE_URIS = [
+        {$uriEntries}    ];
+
             /**
              * @param bool \$only If true, skip loading dependency registrars.
+             * @param string[] \$namespaceArray NamespaceArray of the server (i=2255). The indexes of the source file are used when it is empty.
              */
-            public function __construct(public bool \$only = false)
+            public function __construct(public bool \$only = false, private readonly array \$namespaceArray = [])
             {
             }
 
@@ -313,8 +532,16 @@ class CodeGenerator
              */
             public function getEnumMappings(): array
             {
-                return [
-        {$enumEntries}        ];
+                \$mappings = [];
+                foreach ([
+        {$enumEntries}        ] as \$nodeId => \$enumClass) {
+                    \$serverNodeId = \$this->serverNodeId(\$nodeId);
+                    if (\$serverNodeId !== null) {
+                        \$mappings[\$serverNodeId] = \$enumClass;
+                    }
+                }
+
+                return \$mappings;
             }
 
             /**
@@ -324,6 +551,31 @@ class CodeGenerator
             {
                 return [
         {$depEntries}        ];
+            }
+
+            private function register(ExtensionObjectRepository \$repository, string \$encodingId, ExtensionObjectCodec \$codec): void
+            {
+                \$serverNodeId = \$this->serverNodeId(\$encodingId);
+                if (\$serverNodeId !== null) {
+                    \$repository->register(NodeId::parse(\$serverNodeId), \$codec);
+                }
+            }
+
+            /**
+             * Replace the namespace index of the source file with the one the server uses.
+             *
+             * @param string \$nodeId
+             * @return ?string Null when the server does not have the namespace.
+             */
+            private function serverNodeId(string \$nodeId): ?string
+            {
+                if (\$this->namespaceArray === [] || preg_match('/^ns=(\\d+);(.+)\$/s', \$nodeId, \$match) !== 1) {
+                    return \$nodeId;
+                }
+
+                \$index = array_search(self::NAMESPACE_URIS[(int) \$match[1]] ?? null, \$this->namespaceArray, true);
+
+                return \$index === false ? null : "ns={\$index};{\$match[2]}";
             }
         }
         PHP;
@@ -340,8 +592,14 @@ class CodeGenerator
     public function generateEnumClass(string $enumName, array $values, string $namespace): string
     {
         $cases = '';
+        $usedNames = [];
         foreach ($values as $v) {
-            $caseName = $this->toConstantName($v['name']);
+            $name = PhpName::forConstant($v['name']);
+            $caseName = $name;
+            for ($i = 2; isset($usedNames[$caseName]); $i++) {
+                $caseName = "{$name}_{$i}";
+            }
+            $usedNames[$caseName] = true;
             $cases .= "    case {$caseName} = {$v['value']};\n";
         }
 
@@ -361,38 +619,5 @@ class CodeGenerator
         {
         {$cases}}
         PHP;
-    }
-
-    /**
-     * @param string $dataType
-     * @param array<string, string> $enumFieldMap
-     * @return string
-     */
-    private function resolvePhpType(string $dataType, array $enumFieldMap): string
-    {
-        if (isset($enumFieldMap[$dataType])) {
-            return 'Enums\\' . $enumFieldMap[$dataType];
-        }
-
-        $mapping = self::DATATYPE_TO_METHOD[$dataType] ?? null;
-        if ($mapping !== null) {
-            return $mapping['php'];
-        }
-
-        return 'mixed';
-    }
-
-    /**
-     * @param string $name
-     * @return string
-     */
-    private function toConstantName(string $name): string
-    {
-        $name = preg_replace('/[^a-zA-Z0-9_]/', '_', $name) ?? $name;
-        if (is_numeric($name[0] ?? '')) {
-            $name = '_' . $name;
-        }
-
-        return $name;
     }
 }

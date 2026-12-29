@@ -174,7 +174,7 @@ Options: --trust-store=PATH, --trust-policy=POLICY (fingerprint, fingerprint+exp
 ## Related packages
 
 - php-opcua/opcua-client: pure PHP OPC UA client library (the foundation)
-- php-opcua/opcua-client-nodeset: pre-generated PHP types from 51 OPC UA companion specifications
+- php-opcua/opcua-client-nodeset: pre-generated PHP types from 52 OPC UA companion specifications
 - php-opcua/laravel-opcua: Laravel integration
 - php-opcua/opcua-session-manager: session persistence across PHP requests
 
@@ -191,7 +191,7 @@ php -d pcov.enabled=1 ./vendor/bin/pest --coverage
 
 - PHP >= 8.2
 - ext-openssl
-- php-opcua/opcua-client ^4.5 (lock-step with the core)
+- php-opcua/opcua-client ^4.7 (lock-step with the core)
 - php-tui/php-tui ^0.2.1 (only needed if you use the `explore` interactive TUI)
 
 ## Versioning

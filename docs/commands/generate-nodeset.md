@@ -19,7 +19,7 @@ Read a NodeSet2.xml file and render the matching PHP types.
 
 <!-- @code-block language="text" label="signature" -->
 ```text
-opcua-cli generate:nodeset <xmlFile> [--output=./generated/] [--namespace=Generated\\OpcUa] [global-options]
+opcua-cli generate:nodeset <xmlFile> [--output=./generated/] [--namespace=Generated\\OpcUa] [--nodesets=<dir>] [global-options]
 ```
 <!-- @endcode-block -->
 
@@ -31,6 +31,7 @@ opcua-cli generate:nodeset <xmlFile> [--output=./generated/] [--namespace=Genera
 | ------------------- | -------------------- | ------------------------------------------------- |
 | `--output=PATH`     | `./generated/`        | Output directory (created if missing)             |
 | `--namespace=NS`    | `Generated\OpcUa`     | PHP namespace for the rendered classes            |
+| `--nodesets=DIR`    | directory of the XML  | Where to look for the other specifications the file refers to |
 
 **Does not connect to any server** — fully local processing.
 
@@ -43,6 +44,20 @@ opcua-cli generate:nodeset path/to/Robotics.NodeSet2.xml \
     --namespace="App\\OpcUa\\Robotics"
 ```
 <!-- @endcode-block -->
+
+When a structure uses types of another specification, the generator
+needs that file too. Point `--nodesets` at a directory that holds it,
+for example a checkout of
+[UA-Nodeset](https://github.com/OPCFoundation/UA-Nodeset); it is
+searched recursively by model URI. The types of the base OPC UA
+specification are built in.
+
+Structures that cannot be generated correctly are left out, and the
+command says why:
+
+```text
+Skipped PumpReport: the type of field Unit is unknown (http://example.com/UA/|i=3002).
+```
 
 Backslashes in the namespace need shell-escaping (the example
 above uses `"App\\OpcUa\\Robotics"` for bash). On Windows
@@ -93,7 +108,7 @@ Consuming generated code](../code-generation/consuming-output.md).
 | Source                                                                                     | What                                                          |
 | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------- |
 | [OPC Foundation UA-Nodeset](https://github.com/OPCFoundation/UA-Nodeset)                   | Official companion specs (Robotics, MachineTool, BACnet, …)  |
-| [`php-opcua/opcua-client-nodeset`](https://github.com/php-opcua/opcua-client-nodeset)      | 51 pre-generated specs — install instead of regenerating      |
+| [`php-opcua/opcua-client-nodeset`](https://github.com/php-opcua/opcua-client-nodeset)      | 52 pre-generated specs — install instead of regenerating      |
 | Device manufacturer                                                                        | Vendor-specific extensions in their documentation             |
 | Live server (`opcua-cli dump:nodeset`)                                                     | Extract what a specific server actually publishes             |
 
@@ -104,7 +119,7 @@ faster than running `generate:nodeset` yourself.
 
 | Use `generate:nodeset` directly when                              | Use the pre-generated package when                                  |
 | ----------------------------------------------------------------- | ------------------------------------------------------------------- |
-| The spec is vendor-specific (not in UA-Nodeset)                   | The spec is one of the 51 official OPC Foundation specs            |
+| The spec is vendor-specific (not in UA-Nodeset)                   | The spec is one of the 52 official OPC Foundation specs            |
 | You forked a UA-Nodeset XML with custom edits                     | You want to track the official spec set                            |
 | You generated from a live server's `dump:nodeset` export          | You want zero CI cost on dependency upgrades                       |
 | You need a custom namespace / output structure                    | The standard `PhpOpcua\Nodeset\*` layout is fine                   |
@@ -119,6 +134,8 @@ faster than running `generate:nodeset` yourself.
 - **Event-type DTOs.** Event NodeIds are in `<Spec>NodeIds`; the
   event payload is decoded as raw `Variant[]` by the library, not
   by the generator.
+- **Structures with multidimensional array fields**, or with more
+  than 32 optional fields. They are reported as skipped.
 - **XML-encoded ExtensionObjects.** Codecs emit binary
   (`encoding = 1`) only.
 
@@ -139,9 +156,8 @@ distributes. Internally:
   becomes `DiRegistrar`, `ISA95/` becomes `OpcISA95Registrar`.
   Rename if you want consistent PascalCase, but expect
   regeneration to overwrite.
-- **Missing dependencies.** A NodeSet2.xml that imports
-  `Machinery` types fails to generate if `Machinery` is not
-  available. Generate dependencies first.
+- **Missing dependencies.** Structures that use types of a
+  specification that is not found are skipped. Pass `--nodesets`.
 - **Stale output.** `generate:nodeset` does not detect what's
   already in `--output`. It writes files; pre-existing files
   are overwritten silently. Clean the directory if you want a

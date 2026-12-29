@@ -105,9 +105,9 @@ readonly class PumpStatusType
         public float                 $FlowRate_m3h,
         public float                 $DischargePressure_bar,
         public float                 $FluidTemperature_C,
-        public OperatingStateEnum    $State,
+        public Enums\OperatingStateEnum|int $State,
         public ?string               $LastErrorMessage,
-        public \DateTimeImmutable    $AcquisitionTimestamp,
+        public ?\DateTimeImmutable   $AcquisitionTimestamp,
     ) {}
 }
 ```
@@ -117,10 +117,20 @@ Constructor-promoted public readonly properties. Field types are
 inferred from the spec's `<Field DataType="…">`:
 
 - Built-in OPC UA types → native PHP scalar or `opcua-client` value object
-- Custom enum → the generated `BackedEnum`
-- Custom structure → the generated DTO
-- Optional → nullable, default `null`
+- `String`, `ByteString`, `DateTime` → nullable, because OPC UA allows null
+- Custom enum → the generated `BackedEnum`, or `int` for a value the enum does not list
+- Custom structure → the generated DTO, also for a structure of another specification
+- Abstract structure, or field that allows subtypes → `ExtensionObject`
+- `BaseDataType`, `Number`, `Integer`, `UInteger` → `Variant`
+- Optional → nullable
 - Array → `array`
+
+Inherited fields come first. In a union every field is nullable with
+default `null`, and `?int $SwitchField` tells which one is set: its
+position from 1, or `0` for an empty union.
+
+Names that PHP reserves get an underscore: a structure called `List`
+becomes `List_`, a field called `this` becomes `_this`.
 
 ### Codecs
 
@@ -132,32 +142,31 @@ class PumpStatusTypeCodec implements ExtensionObjectCodec
 {
     public function decode(BinaryDecoder $decoder): PumpStatusType
     {
+        $mask = $decoder->readUInt32();
+        if (($mask & ~0x1) !== 0) {
+            throw new EncodingException(/* unknown optional fields */);
+        }
+
         return new PumpStatusType(
             $decoder->readDouble(),
             $decoder->readDouble(),
             $decoder->readDouble(),
-            OperatingStateEnum::from($decoder->readInt32()),
-            // ... optional field handling ...
+            Enums\OperatingStateEnum::tryFrom($raw = $decoder->readInt32()) ?? $raw,
+            ($mask & 0x1) !== 0 ? $decoder->readString() : null,
             $decoder->readDateTime(),
         );
     }
 
-    public function encode(BinaryEncoder $encoder, mixed $value): void
-    {
-        assert($value instanceof PumpStatusType);
-        $encoder->writeDouble($value->FlowRate_m3h);
-        $encoder->writeDouble($value->DischargePressure_bar);
-        $encoder->writeDouble($value->FluidTemperature_C);
-        $encoder->writeInt32($value->State->value);
-        $encoder->writeDateTime($value->AcquisitionTimestamp);
-    }
+    // encode() writes the same mask and the same fields
 }
 ```
 <!-- @endcode-block -->
 
-One codec per DTO. The codec reads fields **in declaration order**
-— the same order as the spec's `<Field>` list and the DTO's
-constructor.
+One codec per DTO. Fields are read **in declaration order**, after the
+fields of the base type. Structures with optional fields start with a
+mask, unions with the position of the field that is set. Unknown bits
+or positions raise an `EncodingException`. A structure that can contain
+itself is decoded up to 64 levels.
 
 ### Registrar
 
@@ -167,14 +176,20 @@ namespace App\OpcUa\MyVendor;
 
 class MyVendorRegistrar implements GeneratedTypeRegistrar
 {
-    public function __construct(public bool $only = false) {}
+    public const NAMESPACE_URIS = [
+        0 => 'http://opcfoundation.org/UA/',
+        1 => 'http://example.com/UA/MyVendor/',
+    ];
+
+    public function __construct(
+        public bool $only = false,
+        private readonly array $namespaceArray = [],
+    ) {
+    }
 
     public function registerCodecs(ExtensionObjectRepository $repository): void
     {
-        $repository->register(
-            NodeId::parse(MyVendorNodeIds::PumpStatusType),
-            new Codecs\PumpStatusTypeCodec(),
-        );
+        $this->register($repository, 'ns=1;i=5001', new Codecs\PumpStatusTypeCodec());
     }
 
     public function getEnumMappings(): array
@@ -195,7 +210,10 @@ class MyVendorRegistrar implements GeneratedTypeRegistrar
 <!-- @endcode-block -->
 
 The single entry point for consumers — pass it to
-`ClientBuilder::loadGeneratedTypes()`.
+`ClientBuilder::loadGeneratedTypes()`. Codecs are registered under the
+NodeId of the **binary encoding** of the structure, which is what servers
+send. `namespaceArray` replaces the indexes of the file with those of the
+server, see [Consuming generated code](./consuming-output.md).
 
 `dependencyRegistrars()` reflects the spec's `<Models>` /
 `<RequiredModel>` declarations from the XML. The generator scans
@@ -234,7 +252,7 @@ application's autoload — see
 
 ## When to prefer the pre-generated package
 
-For the 51 official OPC Foundation companion specs, the
+For the 52 official OPC Foundation companion specs, the
 [`php-opcua/opcua-client-nodeset`](https://github.com/php-opcua/opcua-client-nodeset)
 package ships pre-built output. Use it instead of running
 `generate:nodeset` yourself unless:
@@ -246,17 +264,18 @@ package ships pre-built output. Use it instead of running
 - You're testing the generator itself.
 
 For everything else: `composer require php-opcua/opcua-client-nodeset`
-gives you all 51 specs without running the generator.
+gives you all 52 specs without running the generator.
 
 ## Limitations
 
 - **Binary encoding only.** Codecs emit `ExtensionObject`
   encoding `1` (binary). XML-encoded structures
   (`encoding = 2`) are not generated.
-- **No XSD-defined custom types** outside the NodeSet2.xml
-  itself. A spec that references types from an unbundled XSD
-  schema fails to fully generate; the missing types fall back
-  to raw `ExtensionObject`.
+- **Types that are not found.** A structure that uses a type defined in
+  no available file is skipped with a message. Use `--nodesets` to point
+  at the other specifications.
+- **Multidimensional arrays** in a structure, and more than 32 optional
+  fields, are not supported: the structure is skipped with a message.
 - **Method signatures not generated.** Methods are nodes — they
   appear in `<Spec>NodeIds` — but the parameter / return shape
   is not emitted as a typed wrapper.

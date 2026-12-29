@@ -95,13 +95,6 @@ describe('CommandRunner', function () {
         expect($client)->toBeInstanceOf(PhpOpcua\Client\ClientBuilder::class);
     });
 
-    it('creates a client with unknown security-mode falls back to None', function () {
-        $runner = new CommandRunner();
-        $output = new ConsoleOutput(fopen(tempnam(sys_get_temp_dir(), 'opcua-test-'), 'w+'), STDERR);
-        $client = $runner->createClientBuilder(['security-mode' => 'Unknown'], $output);
-        expect($client)->toBeInstanceOf(PhpOpcua\Client\ClientBuilder::class);
-    });
-
     it('creates a client with security-policy full URI', function () {
         $runner = new CommandRunner();
         $output = new ConsoleOutput(fopen(tempnam(sys_get_temp_dir(), 'opcua-test-'), 'w+'), STDERR);
@@ -200,10 +193,20 @@ describe('CommandRunner', function () {
         @rmdir($storePath);
     });
 
+    it('refuses unknown security options instead of connecting without protection', function (array $options, string $message) {
+        $runner = new CommandRunner();
+
+        expect(fn () => $runner->createClientBuilder($options, new ConsoleOutput(tmpfile(), tmpfile())))
+            ->toThrow(RuntimeException::class, $message);
+    })->with([
+        [['trust-policy' => 'fingerprnt'], 'Unknown trust policy: fingerprnt'],
+        [['security-mode' => 'signandencrypt'], 'Unknown security mode: signandencrypt'],
+    ]);
+
     it('creates a client with trust-policy option', function () {
         $runner = new CommandRunner();
         $output = new ConsoleOutput(fopen(tempnam(sys_get_temp_dir(), 'opcua-test-'), 'w+'), STDERR);
-        $client = $runner->createClientBuilder(['trust-policy' => 'all'], $output);
+        $client = $runner->createClientBuilder(['trust-policy' => 'fingerprint'], $output);
         expect($client)->toBeInstanceOf(PhpOpcua\Client\ClientBuilder::class);
     });
 

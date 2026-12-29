@@ -876,11 +876,12 @@ describe('GenerateNodesetCommand', function () {
     });
 
     it('sanitizes class names with special characters', function () {
-        $cmd = new GenerateNodesetCommand();
-        $method = new ReflectionMethod($cmd, 'safeClassName');
-
-        expect($method->invoke($cmd, 'My-Type.Name'))->toBe('My_Type_Name');
-        expect($method->invoke($cmd, '0StartNum'))->toBe('_0StartNum');
+        expect(PhpOpcua\Cli\PhpName::forClass('My-Type.Name'))->toBe('My_Type_Name');
+        expect(PhpOpcua\Cli\PhpName::forClass('0StartNum'))->toBe('_0StartNum');
+        expect(PhpOpcua\Cli\PhpName::forClass('List'))->toBe('List_');
+        expect(PhpOpcua\Cli\PhpName::forConstant('Class'))->toBe('Class_');
+        expect(PhpOpcua\Cli\PhpName::forConstant('List'))->toBe('List');
+        expect(PhpOpcua\Cli\PhpName::forProperty('this'))->toBe('_this');
     });
 
     it('maps model URI to dir name', function () {

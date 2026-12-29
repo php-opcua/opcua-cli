@@ -4,20 +4,29 @@ declare(strict_types=1);
 
 namespace PhpOpcua\Cli\Commands;
 
+use PhpOpcua\Cli\AddressSpaceTree;
 use PhpOpcua\Cli\NodeSetXmlBuilder;
 use PhpOpcua\Cli\Output\OutputInterface;
 use PhpOpcua\Client\ClientBuilder;
 use PhpOpcua\Client\OpcUaClientInterface;
 use PhpOpcua\Client\Types\AttributeId;
+use PhpOpcua\Client\Types\BrowseDirection;
 use PhpOpcua\Client\Types\NodeClass;
 use PhpOpcua\Client\Types\NodeId;
 use PhpOpcua\Client\Types\StatusCode;
+use PhpOpcua\Client\Types\StructureDefinition;
 
 /**
  * Dumps the server address space to a NodeSet2.xml file.
  */
 class DumpNodesetCommand implements CommandInterface
 {
+    private const STRUCTURE_WITH_SUBTYPED_VALUES = 3;
+
+    private const UNION_WITH_SUBTYPED_VALUES = 4;
+
+    private const ENUM_DEFINITION_ENCODING = 'i=123';
+
     private const NAMESPACE_ARRAY_NODE = 'i=2255';
 
     /**
@@ -74,7 +83,7 @@ class DumpNodesetCommand implements CommandInterface
         $output->writeln('');
 
         $output->writeln('Browsing address space...');
-        $tree = $client->browseRecursive(NodeId::numeric(0, 84), maxDepth: 50);
+        $tree = (new AddressSpaceTree($client))->browse(NodeId::numeric(0, 84), 50);
         $output->writeln('Found ' . count($tree) . ' top-level nodes');
         $output->writeln('');
 
@@ -93,20 +102,9 @@ class DumpNodesetCommand implements CommandInterface
         $this->resolveEnumDefinitions($client, $collectedNodes, $output);
         $output->writeln('');
 
-        $filteredUris = [];
-        if ($namespaceFilter !== null) {
-            if (isset($namespaceUris[$namespaceFilter])) {
-                $filteredUris[] = $namespaceUris[$namespaceFilter];
-            }
-        } else {
-            for ($i = 1; $i < count($namespaceUris); $i++) {
-                $filteredUris[] = $namespaceUris[$i];
-            }
-        }
-
         $output->writeln('Building XML...');
         $builder = new NodeSetXmlBuilder();
-        $xml = $builder->build($collectedNodes, $filteredUris);
+        $xml = $builder->build($collectedNodes, array_slice($namespaceUris, 1));
 
         file_put_contents($outputFile, $xml);
         $output->writeln("Written: {$outputFile}");
@@ -172,7 +170,7 @@ class DumpNodesetCommand implements CommandInterface
                 continue;
             }
 
-            $references = $this->readReferences($client, $nodeId);
+            $references = $this->readReferences($client, $nodeId, $ref->nodeClass);
             $attributes = $this->readNodeAttributes($client, $nodeId, $ref->nodeClass);
 
             $nsPrefix = $nodeId->namespaceIndex > 0 ? "{$nodeId->namespaceIndex}:" : '';
@@ -195,14 +193,15 @@ class DumpNodesetCommand implements CommandInterface
     /**
      * @param OpcUaClientInterface $client
      * @param NodeId $nodeId
+     * @param NodeClass $nodeClass DataTypes also need the inverse reference to the type they derive from.
      * @return array
      */
-    private function readReferences(OpcUaClientInterface $client, NodeId $nodeId): array
+    private function readReferences(OpcUaClientInterface $client, NodeId $nodeId, NodeClass $nodeClass = NodeClass::Object): array
     {
         $refs = [];
 
         try {
-            $allRefs = $client->browseAll($nodeId);
+            $allRefs = $client->browseAll($nodeId, $nodeClass === NodeClass::DataType ? BrowseDirection::Both : BrowseDirection::Forward);
             foreach ($allRefs as $ref) {
                 $refs[] = [
                     'referenceType' => (string) $ref->referenceTypeId,
@@ -278,13 +277,15 @@ class DumpNodesetCommand implements CommandInterface
             if (! StatusCode::isBad($dv->statusCode)) {
                 $value = $dv->getVariant()?->value;
 
-                if ($value instanceof \PhpOpcua\Client\Types\StructureDefinition) {
+                if ($value instanceof StructureDefinition) {
                     return $this->structureDefinitionToArray($value);
                 }
 
                 if (is_object($value) && isset($value->body)) {
                     $decoder = new \PhpOpcua\Client\Encoding\BinaryDecoder($value->body);
-                    $parsed = $this->parseRawDefinition($decoder);
+                    $parsed = isset($value->typeId) && (string) $value->typeId === self::ENUM_DEFINITION_ENCODING
+                        ? $this->parseEnumDefinition($decoder)
+                        : $this->parseRawDefinition($decoder);
                     if ($parsed !== null) {
                         return $parsed;
                     }
@@ -311,7 +312,7 @@ class DumpNodesetCommand implements CommandInterface
                     if ($codec instanceof \PhpOpcua\Client\Encoding\DynamicCodec) {
                         $defRef = new \ReflectionProperty($codec, 'definition');
                         $def = $defRef->getValue($codec);
-                        if ($def instanceof \PhpOpcua\Client\Types\StructureDefinition) {
+                        if ($def instanceof StructureDefinition) {
                             return $this->structureDefinitionToArray($def);
                         }
                     }
@@ -428,19 +429,39 @@ class DumpNodesetCommand implements CommandInterface
     }
 
     /**
-     * @param \PhpOpcua\Client\Types\StructureDefinition $def
+     * @param StructureDefinition $def
      * @return array
      */
-    private function structureDefinitionToArray(\PhpOpcua\Client\Types\StructureDefinition $def): array
+    private function structureDefinitionToArray(StructureDefinition $def): array
     {
+        $allowsSubTypes = in_array($def->structureType, [self::STRUCTURE_WITH_SUBTYPED_VALUES, self::UNION_WITH_SUBTYPED_VALUES], true);
         $fields = [];
         foreach ($def->fields as $field) {
             $fields[] = [
                 'name' => $field->name,
                 'dataType' => (string) $field->dataType,
                 'valueRank' => $field->valueRank,
-                'isOptional' => $field->isOptional,
+                'isOptional' => $field->isOptional && ! $allowsSubTypes,
+                'allowSubTypes' => $field->isOptional && $allowsSubTypes,
             ];
+        }
+
+        return [
+            'isUnion' => in_array($def->structureType, [StructureDefinition::UNION, self::UNION_WITH_SUBTYPED_VALUES], true),
+            'encodingId' => (string) $def->defaultEncodingId !== 'i=0' ? (string) $def->defaultEncodingId : null,
+            'fields' => $fields,
+        ];
+    }
+
+    private function parseEnumDefinition(\PhpOpcua\Client\Encoding\BinaryDecoder $decoder): array
+    {
+        $fields = [];
+        $count = $decoder->readInt32();
+        for ($i = 0; $i < $count; $i++) {
+            $value = $decoder->readInt64();
+            $decoder->readLocalizedText();
+            $decoder->readLocalizedText();
+            $fields[] = ['name' => $decoder->readString() ?? "Value_{$value}", 'value' => $value];
         }
 
         return ['fields' => $fields];

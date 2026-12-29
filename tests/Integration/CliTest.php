@@ -288,4 +288,37 @@ describe('CLI Integration', function () {
         @rmdir($storePath);
     })->group('integration');
 
+    it('dumps a server, generates its types and reads typed values', function () {
+        $dir = sys_get_temp_dir() . '/opcua-chain-' . bin2hex(random_bytes(4));
+        mkdir($dir);
+        $app = new Application();
+
+        try {
+            expect($app->run(['opcua-cli', 'dump:nodeset', TestHelper::ENDPOINT_NO_SECURITY, "--output={$dir}/Live.NodeSet2.xml", '--namespace=3']))->toBe(0);
+            expect($app->run(['opcua-cli', 'generate:nodeset', "{$dir}/Live.NodeSet2.xml", "--output={$dir}/out", '--namespace=LiveChain']))->toBe(0);
+            foreach (['Types', 'Codecs', '.'] as $sub) {
+                foreach (glob("{$dir}/out/{$sub}/*.php") ?: [] as $file) {
+                    require_once $file;
+                }
+            }
+
+            $client = PhpOpcua\Client\ClientBuilder::create()
+                ->loadGeneratedTypes(new LiveChain\LiveRegistrar())
+                ->connect(TestHelper::ENDPOINT_NO_SECURITY);
+            $point = $client->read(TestHelper::browseToNode($client, ['TestServer', 'ExtensionObjects', 'PointValue']))->getValue();
+            $client->disconnect();
+
+            expect($point)->toBeInstanceOf('LiveChain\\Types\\TestPointXYZ');
+            expect([$point->X, $point->Y, $point->Z])->toBe([1.5, 2.5, 3.5]);
+        } finally {
+            foreach (['out/Types', 'out/Codecs', 'out', '.'] as $sub) {
+                array_map('unlink', array_filter(glob("{$dir}/{$sub}/*") ?: [], 'is_file'));
+                if (is_dir("{$dir}/{$sub}") && $sub !== '.') {
+                    rmdir("{$dir}/{$sub}");
+                }
+            }
+            rmdir($dir);
+        }
+    })->group('integration');
+
 })->group('integration');

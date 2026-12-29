@@ -289,4 +289,39 @@ describe('NodeSetXmlBuilder', function () {
 
         expect($parsed)->not->toBeFalse();
     });
+
+    it('describes unions, subtyped fields and the binary encoding', function () {
+        $xml = (new NodeSetXmlBuilder())->build([[
+            'nodeId' => 'ns=1;i=1',
+            'nodeClass' => NodeClass::DataType->value,
+            'browseName' => '1:Choice',
+            'displayName' => 'Choice',
+            'references' => [['referenceType' => 'i=45', 'isForward' => false, 'targetId' => 'i=12756']],
+            'attributes' => ['definition' => ['isUnion' => true, 'encodingId' => 'ns=1;i=2', 'fields' => [
+                ['name' => 'Any', 'dataType' => 'i=22', 'valueRank' => -1, 'isOptional' => false, 'allowSubTypes' => true],
+            ]]],
+        ]], ['urn:test']);
+
+        expect($xml)->toContain('IsUnion="true"');
+        expect($xml)->toContain('AllowSubTypes="true"');
+        expect($xml)->toContain('<Reference ReferenceType="i=38">ns=1;i=2</Reference>');
+    });
+
+    it('writes the inherited fields only in the type that declares them', function () {
+        $type = static fn (int $id, string $base, array $fields): array => [
+            'nodeId' => "ns=1;i={$id}",
+            'nodeClass' => NodeClass::DataType->value,
+            'browseName' => "1:T{$id}",
+            'displayName' => "T{$id}",
+            'references' => [['referenceType' => 'i=45', 'isForward' => false, 'targetId' => $base]],
+            'attributes' => ['definition' => ['fields' => array_map(
+                static fn (string $name): array => ['name' => $name, 'dataType' => 'i=6', 'valueRank' => -1, 'isOptional' => false],
+                $fields,
+            )]],
+        ];
+        $xml = (new NodeSetXmlBuilder())->build([$type(1, 'i=22', ['A']), $type(2, 'ns=1;i=1', ['A', 'B'])], ['urn:test']);
+
+        expect(substr_count($xml, '<Field Name="A"'))->toBe(1);
+        expect(substr_count($xml, '<Field Name="B"'))->toBe(1);
+    });
 });

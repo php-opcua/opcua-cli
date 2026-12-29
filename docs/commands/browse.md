@@ -182,8 +182,8 @@ Under the covers:
 | ------------------------------------------------ | ------------------------------------------------ |
 | `opcua-cli browse <endpoint> [/path]`            | `$client->resolveNodeId($path)` then `$client->browseAll()` |
 | `opcua-cli browse <endpoint> <nodeId>`           | `$client->browseAll(NodeId::parse(...))`         |
-| with `--recursive`                                | `$client->browseRecursive(...)`                  |
-| with `--recursive --depth=N`                      | `$client->browseRecursive(..., maxDepth: N)`     |
+| with `--recursive`                                | `browseAll()` per node                          |
+| with `--recursive --depth=N`                      | `browseAll()` per node, down to depth `N`       |
 
 See [`opcua-client` browsing reference](https://github.com/php-opcua/opcua-client/blob/master/docs/operations/browsing.md)
 for the underlying semantics.

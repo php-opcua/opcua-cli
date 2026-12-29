@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PhpOpcua\Cli\Commands;
 
+use PhpOpcua\Cli\AddressSpaceTree;
 use PhpOpcua\Cli\Output\OutputInterface;
 use PhpOpcua\Client\ClientBuilder;
 use PhpOpcua\Client\OpcUaClientInterface;
@@ -16,6 +17,8 @@ use PhpOpcua\Client\Types\ReferenceDescription;
  */
 class BrowseCommand implements CommandInterface
 {
+    private const MAX_DEPTH = 256;
+
     /**
      * {@inheritDoc}
      */
@@ -122,7 +125,7 @@ class BrowseCommand implements CommandInterface
      */
     private function browseRecursive(OpcUaClientInterface $client, NodeId $nodeId, int $depth, OutputInterface $output): int
     {
-        $tree = $client->browseRecursive($nodeId, maxDepth: $depth);
+        $tree = (new AddressSpaceTree($client))->browse($nodeId, $depth === -1 ? self::MAX_DEPTH : min($depth, self::MAX_DEPTH));
 
         if (empty($tree)) {
             $output->writeln('No children found.');

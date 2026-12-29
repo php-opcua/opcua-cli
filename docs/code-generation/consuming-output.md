@@ -57,7 +57,7 @@ the rest of the session.
 
 - **Calls `registerCodecs($repository)`** on every registrar in
   the cascade. The codecs land in the client's per-instance
-  `ExtensionObjectRepository`, keyed by DataType NodeId.
+  `ExtensionObjectRepository`, keyed by the NodeId of the binary encoding.
 
 - **Merges `getEnumMappings()`** into the client's enum
   registry — a DataType NodeId → BackedEnum class map.
@@ -198,9 +198,24 @@ matching read. When it doesn't:
 
 | Symptom                                              | Cause                                                |
 | ---------------------------------------------------- | ---------------------------------------------------- |
-| Read returns raw `int` instead of enum               | `getEnumMappings()` doesn't include this DataType — server's namespace index differs from the XML's |
-| Read returns `ExtensionObject` instead of DTO        | Codec not registered for this DataType — same root cause |
+| Read returns raw `int` instead of enum               | `getEnumMappings()` doesn't include this DataType — server's namespace index differs from the XML's: pass `namespaceArray` |
+| Read returns `ExtensionObject` instead of DTO        | Codec not registered for this encoding — same root cause, or the structure was skipped by the generator |
 | `EnumClass::from(N)` throws `ValueError`              | Server sent a value outside the enum's case range — the library catches this and returns raw `int` |
+
+When the indexes differ, give the registrar the namespace array of the
+server:
+
+<!-- @code-block language="php" label="namespace array" -->
+```php
+$probe = ClientBuilder::create()->connect($url);
+$namespaces = $probe->read('i=2255')->getValue();
+$probe->disconnect();
+
+$client = ClientBuilder::create()
+    ->loadGeneratedTypes(new MyVendorRegistrar(namespaceArray: $namespaces))
+    ->connect($url);
+```
+<!-- @endcode-block -->
 
 Diagnose with `--debug` to see the wire payload. The
 [opcua-client-nodeset NodeId-constants page](https://github.com/php-opcua/opcua-client-nodeset/blob/master/docs/concepts/node-id-constants.md#section-namespace-indices-are-runtime-dependent)

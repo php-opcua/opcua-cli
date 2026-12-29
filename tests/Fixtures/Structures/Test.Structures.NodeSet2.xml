@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd" xmlns:ua="http://example.com/unrelated">
+  <NamespaceUris><Uri>urn:test:structures</Uri><Uri>urn:test:base</Uri></NamespaceUris>
+  <Models><Model ModelUri="urn:test:structures"><RequiredModel ModelUri="http://opcfoundation.org/UA/"/></Model></Models>
+  <Aliases><Alias Alias="Int32">i=6</Alias><Alias Alias="String">i=12</Alias><Alias Alias="HasSubtype">i=45</Alias><Alias Alias="HasEncoding">i=38</Alias></Aliases>
+  <UADataType NodeId="ns=1;i=1" BrowseName="1:Point"><DisplayName>Point</DisplayName>
+    <References><Reference ReferenceType="HasEncoding">ns=1;i=102</Reference><Reference ReferenceType="HasEncoding">ns=1;i=101</Reference><Reference ReferenceType="HasSubtype" IsForward="false">i=22</Reference></References>
+    <Definition Name="1:Point"><Field Name="X" DataType="Int32"/><Field Name="Y" DataType="Int32"/></Definition></UADataType>
+  <UADataType NodeId="ns=1;i=2" BrowseName="1:LabelledPoint"><DisplayName>LabelledPoint</DisplayName>
+    <References><Reference ReferenceType="HasSubtype" IsForward="false">ns=1;i=1</Reference></References>
+    <Definition Name="1:LabelledPoint"><Field Name="Label" DataType="String" IsOptional="true"/><Field Name="Size" DataType="ns=1;i=10"/><Field Name="Tags" DataType="String" ValueRank="1" IsOptional="true"/></Definition></UADataType>
+  <UADataType NodeId="ns=1;i=3" BrowseName="1:Choice"><DisplayName>Choice</DisplayName>
+    <References><Reference ReferenceType="HasSubtype" IsForward="false">i=12756</Reference></References>
+    <Definition Name="1:Choice" IsUnion="true"><Field Name="Number" DataType="Int32"/><Field Name="Text" DataType="String"/><Field Name="Place" DataType="ns=1;i=1"/></Definition></UADataType>
+  <UADataType NodeId="ns=1;i=4" BrowseName="1:Everything"><DisplayName>Everything</DisplayName>
+    <References><Reference ReferenceType="HasSubtype" IsForward="false">i=22</Reference></References>
+    <Definition Name="1:Everything">
+      <Field Name="Position" DataType="ns=1;i=1"/>
+      <Field Name="Path" DataType="ns=1;i=1" ValueRank="1"/>
+      <Field Name="State" DataType="ns=1;i=11"/>
+      <Field Name="Flags" DataType="ns=1;i=12"/>
+      <Field Name="Bits" DataType="ns=1;i=13"/>
+      <Field Name="Unit" DataType="i=887"/>
+      <Field Name="Any"/>
+      <Field Name="Amount" DataType="i=26"/>
+      <Field Name="Base" DataType="ns=1;i=5"/>
+      <Field Name="Loose" DataType="ns=1;i=1" AllowSubTypes="true"/>
+      <Field Name="Role" DataType="i=307"/>
+      <Field Name="Foreign" DataType="ns=2;i=1"/>
+      <Field Name="2nd" DataType="i=294"/>
+    </Definition></UADataType>
+  <UADataType NodeId="ns=1;i=5" BrowseName="1:AbstractBase" IsAbstract="true"><DisplayName>AbstractBase</DisplayName>
+    <References><Reference ReferenceType="HasSubtype" IsForward="false">i=22</Reference></References>
+    <Definition Name="1:AbstractBase"><Field Name="Id" DataType="String"/></Definition></UADataType>
+  <UADataType NodeId="ns=1;i=6" BrowseName="1:Derived"><DisplayName>Derived</DisplayName>
+    <References><Reference ReferenceType="HasSubtype" IsForward="false">ns=1;i=5</Reference></References></UADataType>
+  <UADataType NodeId="ns=1;i=7" BrowseName="1:Lost"><DisplayName>Lost</DisplayName>
+    <References><Reference ReferenceType="HasSubtype" IsForward="false">i=22</Reference></References>
+    <Definition Name="1:Lost"><Field Name="What" DataType="ns=9;i=1"/></Definition></UADataType>
+  <UADataType NodeId="ns=1;i=8" BrowseName="1:HoldsLost"><DisplayName>HoldsLost</DisplayName>
+    <References><Reference ReferenceType="HasSubtype" IsForward="false">i=22</Reference></References>
+    <Definition Name="1:HoldsLost"><Field Name="Inner" DataType="ns=1;i=7"/></Definition></UADataType>
+  <UADataType NodeId="ns=1;i=9" BrowseName="1:Matrix"><DisplayName>Matrix</DisplayName>
+    <References><Reference ReferenceType="HasSubtype" IsForward="false">i=22</Reference></References>
+    <Definition Name="1:Matrix"><Field Name="Cells" DataType="Int32" ValueRank="2"/></Definition></UADataType>
+  <UADataType NodeId="ns=1;i=20" BrowseName="1:Class"><DisplayName>Class</DisplayName>
+    <References><Reference ReferenceType="HasSubtype" IsForward="false">i=22</Reference></References>
+    <Definition Name="1:Class"><Field Name="this" DataType="Int32"/><Field Name="Names" DataType="String" ValueRank="1"/></Definition></UADataType>
+  <UADataType NodeId="ns=1;i=21" BrowseName="1:Tree"><DisplayName>Tree</DisplayName>
+    <References><Reference ReferenceType="HasSubtype" IsForward="false">i=22</Reference></References>
+    <Definition Name="1:Tree"><Field Name="Branches" DataType="ns=1;i=21" ValueRank="1"/></Definition></UADataType>
+  <UADataType NodeId="ns=1;i=22" BrowseName="1:Orphan"><DisplayName>Orphan</DisplayName>
+    <References><Reference ReferenceType="HasSubtype" IsForward="false">ns=9;i=1</Reference></References>
+    <Definition Name="1:Orphan"><Field Name="A" DataType="Int32"/></Definition></UADataType>
+  <UADataType NodeId="ns=1;i=10" BrowseName="1:Millimetres"><DisplayName>Millimetres</DisplayName>
+    <References><Reference ReferenceType="HasSubtype" IsForward="false">i=5</Reference></References></UADataType>
+  <UADataType NodeId="ns=1;i=11" BrowseName="1:State"><DisplayName>State</DisplayName>
+    <References><Reference ReferenceType="HasSubtype" IsForward="false">i=29</Reference></References>
+    <Definition Name="1:State"><Field Name="Off" Value="0"/><Field Name="On" Value="1"/></Definition></UADataType>
+  <UADataType NodeId="ns=1;i=12" BrowseName="1:Flags"><DisplayName>Flags</DisplayName>
+    <References><Reference ReferenceType="HasSubtype" IsForward="false">i=3</Reference></References>
+    <Definition Name="1:Flags" IsOptionSet="true"><Field Name="A" Value="0"/><Field Name="B" Value="1"/></Definition></UADataType>
+  <UADataType NodeId="ns=1;i=13" BrowseName="1:Bits"><DisplayName>Bits</DisplayName>
+    <References><Reference ReferenceType="HasSubtype" IsForward="false">i=12755</Reference></References>
+    <Definition Name="1:Bits" IsOptionSet="true"><Field Name="A" Value="0"/></Definition></UADataType>
+  <UAObject NodeId="ns=1;i=101" BrowseName="Default Binary"><DisplayName>Default Binary</DisplayName></UAObject>
+  <UAObject NodeId="ns=1;i=102" BrowseName="Default XML"><DisplayName>Default XML</DisplayName></UAObject>
+  <UAObject NodeId="ns=1;i=103" BrowseName="Default Binary"><DisplayName>Default Binary</DisplayName>
+    <References><Reference ReferenceType="HasEncoding" IsForward="false">ns=1;i=3</Reference></References></UAObject>
+</UANodeSet>

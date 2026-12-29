@@ -1,5 +1,45 @@
 # Changelog
 
+## [4.7.0] - 2026-12-29
+
+Aligned with `php-opcua/opcua-client` v4.7.0, a security release. The version skips 4.6 to match it.
+
+**Regenerate the code produced by `generate:nodeset`.** The codecs of earlier versions were registered under the wrong id, so clients never used them, and most of them did not follow the OPC UA encoding.
+
+### Security
+
+- **A misspelled `--trust-policy` turned the certificate check off** without a message, and an unknown `--security-mode` fell back to `None`. Both are now errors.
+- `--trust-policy=full` needs `--ca`: `opcua-client` v4.7.0 refuses the connection without a CA certificate.
+
+### Fixed — `generate:nodeset`
+
+- **Codecs were registered under the NodeId of the DataType** instead of the NodeId of its binary encoding, which is what servers send. Reads returned the raw `ExtensionObject`.
+- **Codecs did not follow the OPC UA binary encoding.** They now read and write the mask of the optional fields and the switch of the unions, put inherited fields first, encode nested structures in place, and use `ExtensionObject` or `Variant` for fields of abstract types or that allow subtypes.
+- Properties of type String, ByteString and DateTime are nullable, as OPC UA allows null for them.
+- An enum value that the specification does not list is kept as an `int` instead of failing.
+- Option sets based on an integer are read as integers and are no longer mapped to enums.
+- NodeSet2.xml files that bind the prefix `ua` to another namespace, such as OpenSCS, were read as empty.
+- Structures, constants, enum cases and fields with a name that PHP reserves (`List`, `Class`, `this`) produced invalid code.
+
+### Fixed — `dump:nodeset` and `browse --recursive`
+
+- A reference to a node that does not exist stopped the whole command with `BadNodeIdUnknown`. The node is now kept without children.
+- `dump:nodeset --namespace` wrote only the URI of the chosen namespace, so the indexes of the NodeIds pointed at the wrong ones.
+- The dump now contains unions, fields that allow subtypes, enum definitions, the binary encoding and the base type of the DataTypes, and no longer repeats the inherited fields.
+
+### Added
+
+- `generate:nodeset --nodesets=<dir>`: where to look for the other specifications that a structure refers to. The types of the base specification are built in.
+- Structures that cannot be generated correctly are skipped, and the command says why.
+- `namespaceArray` argument of the generated registrars, for servers whose namespace indexes differ from those of the file.
+- Generated codecs refuse unknown optional fields and union positions, arrays longer than the data, and structures nested more than 64 levels.
+
+### Changed
+
+- Bumped `php-opcua/opcua-client` from `^4.5.0` to `^4.7.0` and `Application::VERSION` to `4.7.0`.
+- The constructors of the generated DTOs change: inherited fields first, nested DTOs, `Enums\X|int`, `SwitchField` in unions. Abstract structures have no DTO.
+- CI runs on PHP 8.6 too, with `uanetstandard-test-suite@v1.5.5`.
+
 ## [4.5.0] - 2026-08-11
 
 Lock-step release with `php-opcua/opcua-client` v4.5.0, its security-hardening release. One CLI command needed migrating — `watch`, for the typed subscription notifications. Separately, this release fixes three defects in `generate:nodeset`'s output that were found while verifying the bump on Linux.

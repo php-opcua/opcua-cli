@@ -92,6 +92,10 @@ The dump captures:
   catalogue).
 - **References** — every HasComponent, HasProperty, HasTypeDefinition,
   Organizes, … pointing out of each node.
+- **DataType definitions** — fields, optional fields, unions, fields
+  that allow subtypes, enum values, and the id of the binary encoding.
+- **Namespace URIs** — all of them, also with `--namespace`, because the
+  indexes of the NodeIds refer to their positions.
 - **Aliases** — namespace 0 well-known references referenced by
   the dumped nodes (e.g. `HasComponent = i=47`).
 - **Required models** — declares the spec's namespace URIs the
@@ -118,7 +122,7 @@ published a NodeSet2.xml.
 
 | You ran                                                  | The CLI does                                                          |
 | -------------------------------------------------------- | --------------------------------------------------------------------- |
-| `dump:nodeset <endpoint> --output=…`                     | `$client->browseRecursive(...)` + per-node single-attribute `read()` calls (`DataType`, `ValueRank`, `IsAbstract`, `Symmetric`, `DataTypeDefinition`) + `NodeSetXmlBuilder::build(...)` |
+| `dump:nodeset <endpoint> --output=…`                     | `browseAll()` per node + per-node single-attribute `read()` calls (`DataType`, `ValueRank`, `IsAbstract`, `Symmetric`, `DataTypeDefinition`) + `NodeSetXmlBuilder::build(...)` |
 
 The internal flow is browse-then-read-then-build. Each attribute
 read is a separate `read()` call — there is no `readMulti()` batch
@@ -149,6 +153,8 @@ dominates the runtime.
 
 ## Common pitfalls
 
+- **References to nodes that do not exist.** Some servers publish
+  them. The node is kept without children and the dump goes on.
 - **Output file overwritten silently.** No confirmation prompt.
   Don't dump on top of a file you wanted to keep.
 - **Long-running on huge address spaces.** Plan for it — a

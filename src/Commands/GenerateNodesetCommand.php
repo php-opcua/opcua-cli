@@ -5,8 +5,11 @@ declare(strict_types=1);
 namespace PhpOpcua\Cli\Commands;
 
 use PhpOpcua\Cli\CodeGenerator;
+use PhpOpcua\Cli\DataTypeResolver;
+use PhpOpcua\Cli\NodeSetLibrary;
 use PhpOpcua\Cli\NodeSetParser;
 use PhpOpcua\Cli\Output\OutputInterface;
+use PhpOpcua\Cli\PhpName;
 use PhpOpcua\Client\ClientBuilder;
 use PhpOpcua\Client\OpcUaClientInterface;
 
@@ -36,7 +39,7 @@ class GenerateNodesetCommand implements CommandInterface
      */
     public function getUsage(): string
     {
-        return 'generate:nodeset <xmlFile> [--output=./generated/] [--namespace=Generated\\OpcUa]';
+        return 'generate:nodeset <xmlFile> [--output=./generated/] [--namespace=Generated\\OpcUa] [--nodesets=<dir>]';
     }
 
     /**
@@ -53,7 +56,7 @@ class GenerateNodesetCommand implements CommandInterface
     public function execute(OpcUaClientInterface|ClientBuilder $client, array $arguments, array $options, OutputInterface $output): int
     {
         if (count($arguments) < 1) {
-            $output->error('Usage: opcua-cli generate:nodeset <xmlFile> [--output=./generated/] [--namespace=Generated\\OpcUa]');
+            $output->error('Usage: opcua-cli generate:nodeset <xmlFile> [--output=./generated/] [--namespace=Generated\\OpcUa] [--nodesets=<dir>]');
 
             return 1;
         }
@@ -90,10 +93,9 @@ class GenerateNodesetCommand implements CommandInterface
 
         $generator = new CodeGenerator();
         $nodes = $parser->getNodes();
-        $dataTypes = $parser->getDataTypes();
         $enumerations = $parser->getEnumerations();
 
-        if (empty($nodes) && empty($dataTypes) && empty($enumerations)) {
+        if (empty($nodes) && empty($enumerations)) {
             $output->writeln('No nodes or data types found in the file.');
 
             return 0;
@@ -116,16 +118,21 @@ class GenerateNodesetCommand implements CommandInterface
 
         $enumFieldMap = [];
         $enumNodeMappings = [];
+        $typeDefinitions = $parser->getTypeDefinitions();
 
         if (! empty($enumerations)) {
             $this->ensureDirectory($outputDir . '/Enums');
 
             foreach ($enumerations as $enumNodeId => $enum) {
-                $enumClassName = $this->safeClassName($enum['name']);
+                $enumClassName = PhpName::forClass($enum['name']);
                 $enumCode = $generator->generateEnumClass($enumClassName, $enum['values'], $namespace);
                 $this->writeFile($outputDir . '/Enums/' . $enumClassName . '.php', $enumCode);
                 $output->writeln("Generated: {$outputDir}/Enums/{$enumClassName}.php");
                 $filesWritten++;
+
+                if ($typeDefinitions[$parser->absoluteId($enumNodeId)]['optionSet'] ?? false) {
+                    continue;
+                }
 
                 $enumFieldMap[$enumNodeId] = $enumClassName;
                 $enumNodeMappings[$enumNodeId] = [
@@ -135,40 +142,45 @@ class GenerateNodesetCommand implements CommandInterface
             }
         }
 
+        $library = new NodeSetLibrary(array_filter([(string) ($options['nodesets'] ?? ''), dirname($xmlFile)]));
+        $resolved = (new DataTypeResolver($parser, $library))->resolve($enumFieldMap);
         $codecRegistrations = [];
 
-        if (! empty($dataTypes)) {
+        foreach ($resolved['enums'] as $enumClassName => $enum) {
+            $this->ensureDirectory($outputDir . '/Enums');
+            $this->writeFile($outputDir . '/Enums/' . $enumClassName . '.php', $generator->generateEnumClass($enumClassName, $enum['values'], $namespace));
+            $output->writeln("Generated: {$outputDir}/Enums/{$enumClassName}.php");
+            $filesWritten++;
+        }
+
+        if ($resolved['structures'] !== []) {
             $this->ensureDirectory($outputDir . '/Types');
             $this->ensureDirectory($outputDir . '/Codecs');
+        }
 
-            foreach ($dataTypes as $dt) {
-                if (empty($dt['fields'])) {
-                    continue;
-                }
+        foreach ($resolved['structures'] as $structure) {
+            $dtoName = $structure['className'];
+            $codecName = $dtoName . 'Codec';
 
-                $dtoName = $this->safeClassName($dt['name']);
-                $codecName = $dtoName . 'Codec';
-                $encodingId = $dt['encodingId'] ?? $dt['nodeId'];
+            $dtoCode = $generator->generateDtoClass($dtoName, $structure['fields'], $namespace, isUnion: $structure['isUnion']);
+            $this->writeFile($outputDir . '/Types/' . $dtoName . '.php', $dtoCode);
+            $output->writeln("Generated: {$outputDir}/Types/{$dtoName}.php");
 
-                $dtoCode = $generator->generateDtoClass($dtoName, $dt['fields'], $namespace, $enumFieldMap);
-                $this->writeFile($outputDir . '/Types/' . $dtoName . '.php', $dtoCode);
-                $output->writeln("Generated: {$outputDir}/Types/{$dtoName}.php");
-                $filesWritten++;
+            $codecCode = $generator->generateCodecClass($codecName, $dtoName, $structure['fields'], $namespace, isUnion: $structure['isUnion'], isRecursive: $structure['isRecursive']);
+            $this->writeFile($outputDir . '/Codecs/' . $codecName . '.php', $codecCode);
+            $output->writeln("Generated: {$outputDir}/Codecs/{$codecName}.php");
+            $filesWritten += 2;
 
-                $codecCode = $generator->generateCodecClass($codecName, $dtoName, $dt['fields'], $namespace, $enumFieldMap);
-                $this->writeFile($outputDir . '/Codecs/' . $codecName . '.php', $codecCode);
-                $output->writeln("Generated: {$outputDir}/Codecs/{$codecName}.php");
-                $filesWritten++;
-
-                $codecRegistrations[] = [
-                    'encodingId' => $encodingId,
-                    'codecClass' => $codecName,
-                    'constName' => $nodeIdConstMap[$encodingId] ?? $nodeIdConstMap[$dt['nodeId']] ?? null,
-                ];
+            if ($structure['encodingId'] !== null) {
+                $codecRegistrations[] = ['encodingId' => $structure['encodingId'], 'codecClass' => $codecName, 'constName' => null];
             }
         }
 
-        $registrarCode = $generator->generateRegistrarClass($baseName . 'Registrar', $codecRegistrations, $enumNodeMappings, $nodeIdClassName, $namespace, $dependencyClasses);
+        foreach ($resolved['problems'] as $structureName => $problem) {
+            $output->error("Skipped {$structureName}: {$problem}.");
+        }
+
+        $registrarCode = $generator->generateRegistrarClass($baseName . 'Registrar', $codecRegistrations, $enumNodeMappings, $nodeIdClassName, $namespace, $dependencyClasses, $parser->getNamespaceUris());
         $this->writeFile($outputDir . '/' . $baseName . 'Registrar.php', $registrarCode);
         $output->writeln("Generated: {$outputDir}/{$baseName}Registrar.php");
         $filesWritten++;
@@ -188,10 +200,7 @@ class GenerateNodesetCommand implements CommandInterface
         $map = [];
         $usedNames = [];
         foreach ($nodes as $node) {
-            $constName = preg_replace('/[^a-zA-Z0-9_]/', '_', $node['browseName']) ?? $node['browseName'];
-            if (is_numeric($constName[0] ?? '')) {
-                $constName = '_' . $constName;
-            }
+            $constName = PhpName::forConstant($node['browseName']);
             if (isset($usedNames[$constName])) {
                 $usedNames[$constName]++;
                 $constName .= '_' . $usedNames[$constName];
@@ -204,14 +213,6 @@ class GenerateNodesetCommand implements CommandInterface
         return $map;
     }
 
-    /**
-     * @param string $xmlFile
-     * @return string
-     */
-    /**
-     * @param string $name
-     * @return string
-     */
     /**
      * @param string $modelUri
      * @return ?string
@@ -281,16 +282,6 @@ class GenerateNodesetCommand implements CommandInterface
         }
 
         return count($extending) === 1 ? $extending[0] : $guess;
-    }
-
-    private function safeClassName(string $name): string
-    {
-        $name = preg_replace('/[^a-zA-Z0-9_]/', '_', $name) ?? $name;
-        if (is_numeric($name[0] ?? '')) {
-            $name = '_' . $name;
-        }
-
-        return $name;
     }
 
     private function deriveBaseName(string $xmlFile): string

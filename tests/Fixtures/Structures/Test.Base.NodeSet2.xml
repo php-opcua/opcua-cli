@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UANodeSet xmlns="http://opcfoundation.org/UA/2011/03/UANodeSet.xsd">
+  <NamespaceUris><Uri>urn:test:base</Uri></NamespaceUris>
+  <Models><Model ModelUri="urn:test:base"/></Models>
+  <UADataType NodeId="ns=1;i=1" BrowseName="1:Point"><DisplayName>Point</DisplayName>
+    <References><Reference ReferenceType="i=45" IsForward="false">i=22</Reference></References>
+    <Definition Name="1:Point"><Field Name="Angle" DataType="i=10"/></Definition></UADataType>
+</UANodeSet>

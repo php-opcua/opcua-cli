@@ -75,7 +75,7 @@ class NodeSetXmlBuilder
         $this->writeNamespaceUris($dom, $root, $namespaceUris);
         $this->writeAliases($dom, $root);
 
-        foreach ($nodes as $node) {
+        foreach ($this->withoutInheritedFields($nodes) as $node) {
             $this->writeNode($dom, $root, $node);
         }
 
@@ -157,13 +157,70 @@ class NodeSetXmlBuilder
         $displayName = $dom->createElement('DisplayName', htmlspecialchars($node['displayName'], ENT_XML1));
         $el->appendChild($displayName);
 
-        $this->writeReferences($dom, $el, $node['references'] ?? []);
+        $references = $node['references'] ?? [];
+        $encodingId = $attrs['definition']['encodingId'] ?? null;
+        if ($encodingId !== null && ! in_array($encodingId, array_column($references, 'targetId'), true)) {
+            $references[] = ['referenceType' => 'i=38', 'isForward' => true, 'targetId' => $encodingId];
+        }
+        $this->writeReferences($dom, $el, $references);
 
         if ($node['nodeClass'] === NodeClass::DataType->value && isset($attrs['definition'])) {
             $this->writeDefinition($dom, $el, $node['browseName'], $attrs['definition']);
         }
 
         $root->appendChild($el);
+    }
+
+    /**
+     * Servers list the inherited fields in the definition of a structure, NodeSet2.xml files do not.
+     *
+     * @param array<array{nodeId: string, nodeClass: int, references?: array, attributes?: array}> $nodes
+     * @return array
+     */
+    private function withoutInheritedFields(array $nodes): array
+    {
+        $byId = array_column($nodes, null, 'nodeId');
+        foreach ($nodes as &$node) {
+            if ($node['nodeClass'] !== NodeClass::DataType->value || ! isset($node['attributes']['definition']['fields'])) {
+                continue;
+            }
+
+            $inherited = $this->inheritedFieldNames($node, $byId);
+            $fields = $node['attributes']['definition']['fields'];
+            if ($inherited !== [] && array_slice(array_column($fields, 'name'), 0, count($inherited)) === $inherited) {
+                $node['attributes']['definition']['fields'] = array_slice($fields, count($inherited));
+            }
+        }
+
+        return $nodes;
+    }
+
+    /**
+     * @param array $node
+     * @param array<string, array> $byId
+     * @return string[]
+     */
+    private function inheritedFieldNames(array $node, array $byId): array
+    {
+        foreach ($node['references'] ?? [] as $ref) {
+            if (! in_array($ref['referenceType'], ['i=45', 'HasSubtype'], true) || ($ref['isForward'] ?? true)) {
+                continue;
+            }
+
+            if (isset($byId[$ref['targetId']])) {
+                return array_column($byId[$ref['targetId']]['attributes']['definition']['fields'] ?? [], 'name');
+            }
+
+            $names = [];
+            for ($type = StandardDataTypes::find($ref['targetId']); $type !== null; $type = $base === null ? null : StandardDataTypes::find($base)) {
+                $names = [...array_column($type['fields'], 'name'), ...$names];
+                $base = $type['base'] === null ? null : substr($type['base'], strlen(NodeSetParser::STANDARD_URI) + 1);
+            }
+
+            return $names;
+        }
+
+        return [];
     }
 
     /**
@@ -206,6 +263,9 @@ class NodeSetXmlBuilder
 
         $defEl = $dom->createElement('Definition');
         $defEl->setAttribute('Name', $cleanName);
+        if ($definition['isUnion'] ?? false) {
+            $defEl->setAttribute('IsUnion', 'true');
+        }
 
         foreach ($definition['fields'] ?? [] as $field) {
             $fieldEl = $dom->createElement('Field');
@@ -225,6 +285,10 @@ class NodeSetXmlBuilder
 
             if (isset($field['isOptional']) && $field['isOptional']) {
                 $fieldEl->setAttribute('IsOptional', 'true');
+            }
+
+            if ($field['allowSubTypes'] ?? false) {
+                $fieldEl->setAttribute('AllowSubTypes', 'true');
             }
 
             $defEl->appendChild($fieldEl);

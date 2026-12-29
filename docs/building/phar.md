@@ -22,7 +22,7 @@ a full Composer install; lighter than a static binary.
 
 | Requirement                          | Why                                          |
 | ------------------------------------ | -------------------------------------------- |
-| PHP 8.2–8.5                          | The CLI's runtime requirement                |
+| PHP 8.2–8.6                          | The CLI's runtime requirement                |
 | `ext-openssl`, `ext-phar`, `ext-mbstring`, `ext-tokenizer`, `ext-simplexml`, `ext-dom` | Composer + Box + runtime |
 | Composer 2.x                         | Dependency install                           |
 | ~100 MB free disk                    | Vendor directory + Box                       |

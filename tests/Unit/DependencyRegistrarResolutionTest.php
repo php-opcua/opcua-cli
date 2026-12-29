@@ -88,10 +88,10 @@ describe('generate:nodeset — dependency registrar resolution', function () {
 
         $registrar = generateInto($root);
 
-        expect($registrar)->toContain('new \\Dep\\Test\\DI\\DiRegistrar()');
-        expect($registrar)->not->toContain('new \\Dep\\Test\\DI\\DIRegistrar()');
+        expect($registrar)->toContain('new \\Dep\\Test\\DI\\DiRegistrar(false, $this->namespaceArray)');
+        expect($registrar)->not->toContain('new \\Dep\\Test\\DI\\DIRegistrar(false, $this->namespaceArray)');
 
-        preg_match('/new \\\\Dep\\\\Test\\\\DI\\\\(\w+)\(\)/', $registrar, $m);
+        preg_match('/new \\\\Dep\\\\Test\\\\DI\\\\(\w+)\(/', $registrar, $m);
         expect(glob($root . '/DI/*Registrar.php'))->toContain($root . '/DI/' . $m[1] . '.php');
     });
 
@@ -105,7 +105,7 @@ describe('generate:nodeset — dependency registrar resolution', function () {
         file_put_contents($root . '/DI/DIRegistrar.php', "<?php\n");
         file_put_contents($root . '/DI/DiRegistrar.php', "<?php\n");
 
-        expect(generateInto($root))->toContain('new \\Dep\\Test\\DI\\DIRegistrar()');
+        expect(generateInto($root))->toContain('new \\Dep\\Test\\DI\\DIRegistrar(false, $this->namespaceArray)');
     });
 
     it('resolves a spec split across nodesets to its single extending registrar', function () {
@@ -113,11 +113,11 @@ describe('generate:nodeset — dependency registrar resolution', function () {
         mkdir($root . '/DI', 0755, true);
         file_put_contents($root . '/DI/DIBaseTypesRegistrar.php', "<?php\n");
 
-        expect(generateInto($root))->toContain('new \\Dep\\Test\\DI\\DIBaseTypesRegistrar()');
+        expect(generateInto($root))->toContain('new \\Dep\\Test\\DI\\DIBaseTypesRegistrar(false, $this->namespaceArray)');
     });
 
     it('stays with the directory-derived guess when the dependency is not generated yet', function () {
-        expect(generateInto(makeSpecTree()))->toContain('new \\Dep\\Test\\DI\\DIRegistrar()');
+        expect(generateInto(makeSpecTree()))->toContain('new \\Dep\\Test\\DI\\DIRegistrar(false, $this->namespaceArray)');
     });
 
     it('stays with the guess when several registrars could match', function () {
@@ -126,7 +126,7 @@ describe('generate:nodeset — dependency registrar resolution', function () {
         file_put_contents($root . '/DI/DIBaseTypesRegistrar.php', "<?php\n");
         file_put_contents($root . '/DI/DILibrariesRegistrar.php', "<?php\n");
 
-        expect(generateInto($root))->toContain('new \\Dep\\Test\\DI\\DIRegistrar()');
+        expect(generateInto($root))->toContain('new \\Dep\\Test\\DI\\DIRegistrar(false, $this->namespaceArray)');
     });
 
 });

@@ -112,7 +112,10 @@ validation is:
 | (default — not set)      | Accept anything (insecure; equivalent to `--no-trust-policy`)       |
 | `fingerprint`            | Cert's SHA-1 fingerprint must be in the trust store                 |
 | `fingerprint+expiry`     | Fingerprint match **and** cert within its validity window           |
-| `full`                   | Full X.509 chain validation against the CA bundle in the trust store |
+| `full`                   | Fingerprint, expiry and X.509 chain against the CA passed with `--ca` |
+
+`full` needs `--ca`, together with `--cert` and `--key`; without it the
+connection is refused. A policy that is not in the table is an error.
 
 Default is no trust policy — the CLI does not validate the cert
 unless you set `--trust-policy`. This is convenient for dev but

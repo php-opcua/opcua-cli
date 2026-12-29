@@ -138,6 +138,7 @@ class ArgvParser
             'output',
             'namespace',
             'base-namespace',
+            'nodesets',
         ], true);
     }
 }

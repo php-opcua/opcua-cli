@@ -35,7 +35,7 @@ describe('CodeGenerator', function () {
         expect($code)->toContain('namespace App\\OpcUa\\Types;');
         expect($code)->toContain('readonly class TestPoint');
         expect($code)->toContain('public float $X');
-        expect($code)->toContain('public string $Name');
+        expect($code)->toContain('public ?string $Name');
         expect($code)->toContain('public bool $Active');
     });
 
@@ -50,7 +50,7 @@ describe('CodeGenerator', function () {
         $code = $gen->generateDtoClass('Snapshot', $fields, 'App', $enumMap);
 
         expect($code)->toContain('public float $Value');
-        expect($code)->toContain('public Enums\\StatusEnum $Status');
+        expect($code)->toContain('public Enums\\StatusEnum|int $Status');
     });
 
     it('generates Codec class that returns DTO', function () {
@@ -79,8 +79,8 @@ describe('CodeGenerator', function () {
 
         $code = $gen->generateCodecClass('TestCodec', 'TestDto', $fields, 'App', $enumMap);
 
-        expect($code)->toContain('Enums\\StatusEnum::from($decoder->readInt32())');
-        expect($code)->toContain('$encoder->writeInt32($value->Status->value)');
+        expect($code)->toContain('Enums\\StatusEnum::tryFrom($raw = $decoder->readInt32()) ?? $raw');
+        expect($code)->toContain('$encoder->writeInt32($value->Status instanceof Enums\\StatusEnum ? $value->Status->value : $value->Status)');
     });
 
     it('generates Registrar implementing GeneratedTypeRegistrar with constants', function () {
@@ -95,7 +95,7 @@ describe('CodeGenerator', function () {
         $code = $gen->generateRegistrarClass('TestRegistrar', $codecs, $enumMappings, 'TestNodeIds', 'App\\OpcUa');
 
         expect($code)->toContain('class TestRegistrar implements GeneratedTypeRegistrar');
-        expect($code)->toContain('NodeId::parse(TestNodeIds::TestPoint)');
+        expect($code)->toContain('$this->register($repository, TestNodeIds::TestPoint, ');
         expect($code)->toContain('new Codecs\\TestPointCodec()');
         expect($code)->toContain('TestNodeIds::StatusNode => Enums\\StatusEnum::class');
     });
@@ -111,7 +111,7 @@ describe('CodeGenerator', function () {
 
         $code = $gen->generateRegistrarClass('TestRegistrar', $codecs, $enumMappings, 'NodeIds', 'App');
 
-        expect($code)->toContain("NodeId::parse('ns=1;i=5001')");
+        expect($code)->toContain('$this->register($repository, \'ns=1;i=5001\', ');
         expect($code)->toContain("'ns=1;i=100' => Enums\\MyEnum::class");
     });
 
@@ -125,8 +125,8 @@ describe('CodeGenerator', function () {
         $code = $gen->generateRegistrarClass('TestRegistrar', [], [], 'NodeIds', 'App', $deps);
 
         expect($code)->toContain('function dependencyRegistrars()');
-        expect($code)->toContain('new \\PhpOpcua\\Nodeset\\DI\\DIRegistrar()');
-        expect($code)->toContain('new \\PhpOpcua\\Nodeset\\Machinery\\MachineryRegistrar()');
+        expect($code)->toContain('new \\PhpOpcua\\Nodeset\\DI\\DIRegistrar(false, $this->namespaceArray)');
+        expect($code)->toContain('new \\PhpOpcua\\Nodeset\\Machinery\\MachineryRegistrar(false, $this->namespaceArray)');
         expect($code)->toContain('public bool $only = false');
     });
 
@@ -168,7 +168,7 @@ describe('CodeGenerator', function () {
 
         $code = $gen->generateDtoClass('DataSet', $fields, 'App');
 
-        expect($code)->toContain('public string $Name');
+        expect($code)->toContain('public ?string $Name');
         expect($code)->toContain('public array $Values');
     });
 
@@ -181,7 +181,7 @@ describe('CodeGenerator', function () {
 
         $code = $gen->generateDtoClass('Item', $fields, 'App');
 
-        expect($code)->toContain('public string $Name');
+        expect($code)->toContain('public ?string $Name');
         expect($code)->toContain('public ?string $Desc');
     });
 
